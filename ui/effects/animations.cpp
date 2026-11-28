@@ -23,8 +23,9 @@ namespace Ui {
 namespace Animations {
 namespace {
 
-constexpr auto kAnimationTick = crl::time(1000) / st::universalDuration;
-constexpr auto kIgnoreUpdatesTimeout = crl::time(4);
+// MawGram: don't cap the UI animation cadence.
+constexpr auto kAnimationTick = crl::time(1);
+constexpr auto kIgnoreUpdatesTimeout = crl::time(0);
 
 Manager *ManagerInstance = nullptr;
 bool ScheduleWithInvokeQueued = false;
