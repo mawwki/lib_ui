@@ -23,9 +23,10 @@ namespace Ui {
 namespace Animations {
 namespace {
 
-// MawGram: keep a high but sane cadence. A 1ms tick caused black-frame
-// flicker on some GPUs when the main menu was opening.
-constexpr auto kAnimationTick = crl::time(4);
+// MawGram: use a stable 120 Hz cadence. An unbounded tick makes VRR
+// monitors flash black when the main menu animates, which a screen
+// recording does not capture.
+constexpr auto kAnimationTick = crl::time(1000) / st::universalDuration;
 constexpr auto kIgnoreUpdatesTimeout = crl::time(4);
 
 Manager *ManagerInstance = nullptr;
