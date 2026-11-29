@@ -23,9 +23,10 @@ namespace Ui {
 namespace Animations {
 namespace {
 
-// MawGram: don't cap the UI animation cadence.
-constexpr auto kAnimationTick = crl::time(1);
-constexpr auto kIgnoreUpdatesTimeout = crl::time(0);
+// MawGram: keep a high but sane cadence. A 1ms tick caused black-frame
+// flicker on some GPUs when the main menu was opening.
+constexpr auto kAnimationTick = crl::time(4);
+constexpr auto kIgnoreUpdatesTimeout = crl::time(4);
 
 Manager *ManagerInstance = nullptr;
 bool ScheduleWithInvokeQueued = false;
