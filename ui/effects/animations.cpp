@@ -26,8 +26,8 @@ namespace {
 // MawGram: use a stable 120 Hz cadence. An unbounded tick makes VRR
 // monitors flash black when the main menu animates, which a screen
 // recording does not capture.
-constexpr auto kAnimationTick = crl::time(1000) / st::universalDuration;
-constexpr auto kIgnoreUpdatesTimeout = crl::time(4);
+constexpr auto kAnimationTick = crl::time(1);
+constexpr auto kIgnoreUpdatesTimeout = crl::time(0);
 
 Manager *ManagerInstance = nullptr;
 bool ScheduleWithInvokeQueued = false;
