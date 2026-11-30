@@ -13,6 +13,9 @@
 
 #include <QtGui/QPainter>
 
+#include <algorithm>
+#include <cmath>
+
 #include <rpl/event_stream.h>
 #include <rpl/variable.h>
 
@@ -64,6 +67,8 @@ bool Md3Fill_ = false;
 bool Md3Icons_ = true;
 bool Md3Grouped_ = false;
 bool Md3Floating_ = false;
+bool Md3ExpressiveSurface_ = false;
+QColor Md3Accent_ = QColor(166, 151, 156);
 
 bool Md3(int mask) {
 	return Md3Enabled_ && ((Md3Groups_ & mask) == mask);
@@ -111,6 +116,89 @@ bool Md3Enabled() {
 
 bool Md3Group(int group) {
 	return internal::Md3(1 << (group - 1));
+}
+
+void SetMd3Accent(const QColor &color) {
+	if (color.isValid()) {
+		internal::Md3Accent_ = color;
+	}
+}
+
+QColor Md3Accent() {
+	return internal::Md3Accent_;
+}
+
+void SetMd3ExpressiveSurface(bool enabled) {
+	internal::Md3ExpressiveSurface_ = enabled;
+}
+
+bool Md3ExpressiveSurface() {
+	return internal::Md3ExpressiveSurface_;
+}
+
+Md3Palette ComputeMd3Palette(const QColor &seed, bool dark) {
+	const auto validSeed = seed.isValid() ? seed : QColor(166, 151, 156);
+	float h = 0.f, s = 0.f, l = 0.f, a = 1.f;
+	validSeed.getHslF(&h, &s, &l, &a);
+	if (h < 0.f) {
+		h = 0.76f;
+	}
+	const auto wrapHue = [](float hue) -> float {
+		auto v = std::fmod(hue, 1.f);
+		return (v < 0.f) ? (v + 1.f) : v;
+	};
+	const auto hsl = [](float hh, float ss, float ll, float aa = 1.f) {
+		return QColor::fromHslF(
+			std::clamp(hh, 0.f, 1.f),
+			std::clamp(ss, 0.f, 1.f),
+			std::clamp(ll, 0.f, 1.f),
+			std::clamp(aa, 0.f, 1.f));
+	};
+
+	const auto primarySat = std::clamp(s * 1.05f + 0.06f, 0.14f, 0.72f);
+	const auto surfSat = std::clamp(s * 0.34f + 0.04f, 0.06f, 0.24f);
+	const auto h2 = wrapHue(h + 18.f / 360.f);
+	const auto h3 = wrapHue(h + 36.f / 360.f);
+
+	Md3Palette pal;
+	if (dark) {
+		pal.surface = hsl(h, surfSat, 0.095f);
+		pal.surfaceContainerLow = hsl(h, surfSat * 1.05f, 0.125f);
+		pal.surfaceContainer = hsl(h, surfSat * 1.10f, 0.155f);
+		pal.surfaceContainerHigh = hsl(h, surfSat * 1.15f, 0.195f);
+		pal.surfaceContainerHighest = hsl(h, surfSat * 1.20f, 0.24f);
+		pal.primary = hsl(h, std::clamp(primarySat * 1.15f, 0.20f, 0.78f), 0.76f);
+		pal.onPrimary = hsl(h, primarySat * 0.55f, 0.14f);
+		pal.primaryContainer = hsl(h, std::clamp(s * 0.80f + 0.08f, 0.14f, 0.52f), 0.27f);
+		pal.onPrimaryContainer = hsl(h, std::min(primarySat, 0.55f), 0.93f);
+		pal.secondary = hsl(h2, primarySat * 0.65f, 0.72f);
+		pal.secondaryContainer = hsl(h2, std::clamp(s * 0.55f + 0.05f, 0.10f, 0.36f), 0.22f);
+		pal.tertiary = hsl(h3, primarySat * 0.78f, 0.74f);
+		pal.tertiaryContainer = hsl(h3, std::clamp(s * 0.65f + 0.06f, 0.12f, 0.42f), 0.24f);
+		pal.outline = hsl(h, surfSat * 1.15f, 0.46f);
+		pal.outlineVariant = hsl(h, surfSat * 1.10f, 0.34f, 0.40f);
+	} else {
+		pal.surface = hsl(h, std::clamp(surfSat * 1.10f, 0.08f, 0.32f), 0.965f);
+		pal.surfaceContainerLow = hsl(h, std::clamp(surfSat * 1.18f, 0.10f, 0.36f), 0.94f);
+		pal.surfaceContainer = hsl(h, std::clamp(surfSat * 1.24f, 0.12f, 0.40f), 0.912f);
+		pal.surfaceContainerHigh = hsl(h, std::clamp(surfSat * 1.30f, 0.14f, 0.44f), 0.88f);
+		pal.surfaceContainerHighest = hsl(h, std::clamp(surfSat * 1.36f, 0.16f, 0.48f), 0.845f);
+		pal.primary = hsl(h, std::clamp(primarySat * 1.12f, 0.22f, 0.76f), 0.44f);
+		pal.onPrimary = QColor(255, 255, 255);
+		pal.primaryContainer = hsl(h, std::clamp(s * 0.85f + 0.10f, 0.16f, 0.58f), 0.87f);
+		pal.onPrimaryContainer = hsl(h, primarySat * 0.75f, 0.16f);
+		pal.secondary = hsl(h2, primarySat * 0.60f, 0.46f);
+		pal.secondaryContainer = hsl(h2, std::clamp(s * 0.60f + 0.08f, 0.12f, 0.44f), 0.89f);
+		pal.tertiary = hsl(h3, primarySat * 0.72f, 0.46f);
+		pal.tertiaryContainer = hsl(h3, std::clamp(s * 0.68f + 0.08f, 0.14f, 0.48f), 0.88f);
+		pal.outline = hsl(h, surfSat * 1.15f, 0.52f);
+		pal.outlineVariant = hsl(h, surfSat * 1.20f, 0.68f, 0.40f);
+	}
+	return pal;
+}
+
+Md3Palette CurrentMd3Palette(bool dark) {
+	return ComputeMd3Palette(internal::Md3Accent_, dark);
 }
 
 void StartManager(int scale) {

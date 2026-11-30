@@ -48,6 +48,31 @@ void SetMd3Floating(bool floating);
 [[nodiscard]] bool Md3Floating();
 [[nodiscard]] bool Md3Group(int group);
 
+struct Md3Palette {
+	QColor surface;
+	QColor surfaceContainerLow;
+	QColor surfaceContainer;
+	QColor surfaceContainerHigh;
+	QColor surfaceContainerHighest;
+	QColor primary;
+	QColor onPrimary;
+	QColor primaryContainer;
+	QColor onPrimaryContainer;
+	QColor secondary;
+	QColor secondaryContainer;
+	QColor tertiary;
+	QColor tertiaryContainer;
+	QColor outline;
+	QColor outlineVariant;
+};
+
+void SetMd3Accent(const QColor &color);
+[[nodiscard]] QColor Md3Accent();
+void SetMd3ExpressiveSurface(bool enabled);
+[[nodiscard]] bool Md3ExpressiveSurface();
+[[nodiscard]] Md3Palette ComputeMd3Palette(const QColor &seed, bool dark);
+[[nodiscard]] Md3Palette CurrentMd3Palette(bool dark);
+
 void StartManager(int scale);
 void StopManager();
 

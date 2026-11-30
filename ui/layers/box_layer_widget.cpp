@@ -133,22 +133,32 @@ void BoxLayerWidget::paintEvent(QPaintEvent *e) {
 	Painter p(this);
 
 	const auto clip = e->rect();
-	const auto paintTopRounded = !(_customCornersFilling & RectPart::FullTop)
-		&& clip.intersects(QRect(0, 0, width(), st::boxRadius));
-	const auto paintBottomRounded = !(_customCornersFilling
-		& RectPart::FullBottom)
-		&& clip.intersects(
-			QRect(0, height() - st::boxRadius, width(), st::boxRadius));
-	if (paintTopRounded || paintBottomRounded) {
-		_roundRect.paint(p, rect(), RectPart::None
-			| (paintTopRounded ? RectPart::FullTop : RectPart::None)
-			| (paintBottomRounded ? RectPart::FullBottom : RectPart::None));
-	}
-	const auto other = e->region().intersected(
-		QRect(0, st::boxRadius, width(), height() - 2 * st::boxRadius));
-	if (!other.isEmpty()) {
-		for (const auto &rect : other) {
-			p.fillRect(rect, st().bg);
+	if (style::Md3ExpressiveSurface()) {
+		const auto dark = (st::windowBg->c.lightness() < 128);
+		const auto pal = style::CurrentMd3Palette(dark);
+		const auto r = qreal(std::max(st::boxRadius, style::ConvertScale(24)));
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(pal.surfaceContainerLow);
+		p.drawRoundedRect(QRectF(rect()), r, r);
+	} else {
+		const auto paintTopRounded = !(_customCornersFilling & RectPart::FullTop)
+			&& clip.intersects(QRect(0, 0, width(), st::boxRadius));
+		const auto paintBottomRounded = !(_customCornersFilling
+			& RectPart::FullBottom)
+			&& clip.intersects(
+				QRect(0, height() - st::boxRadius, width(), st::boxRadius));
+		if (paintTopRounded || paintBottomRounded) {
+			_roundRect.paint(p, rect(), RectPart::None
+				| (paintTopRounded ? RectPart::FullTop : RectPart::None)
+				| (paintBottomRounded ? RectPart::FullBottom : RectPart::None));
+		}
+		const auto other = e->region().intersected(
+			QRect(0, st::boxRadius, width(), height() - 2 * st::boxRadius));
+		if (!other.isEmpty()) {
+			for (const auto &rect : other) {
+				p.fillRect(rect, st().bg);
+			}
 		}
 	}
 	if (!_additionalTitle.current().isEmpty()

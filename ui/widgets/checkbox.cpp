@@ -16,6 +16,9 @@
 #include <QtGui/QtEvents>
 #include <QtCore/QtMath>
 
+#include <algorithm>
+#include <cmath>
+
 namespace Ui {
 namespace {
 
@@ -56,12 +59,17 @@ void AbstractCheckView::setChecked(bool checked, anim::type animated) {
 			_updateCallback();
 		}
 	} else if (changed) {
+		const auto expressive = MaterialSwitches() && anim::Expressive();
 		_toggleAnimation.start(
 			[=] { if (_updateCallback) _updateCallback(); },
 			_checked ? 0. : 1.,
 			_checked ? 1. : 0.,
-			_duration,
-			MaterialSwitches() ? anim::easeOutCubic : anim::linear);
+			expressive ? std::max(_duration, 280) : _duration,
+			expressive
+				? anim::exdSpring
+				: MaterialSwitches()
+				? anim::easeOutCubic
+				: anim::linear);
 	}
 	checkedChangedHook(animated);
 	if (changed) {
@@ -112,8 +120,10 @@ void ToggleView::paint(QPainter &p, int left, int top, int outerWidth) {
 	top += _st->border;
 
 	PainterHighQualityEnabler hq(p);
-	auto toggled = currentAnimationValue();
+	const auto rawToggled = currentAnimationValue();
+	const auto toggled = std::clamp(rawToggled, 0., 1.);
 	const auto material = MaterialSwitches();
+	const auto md3Dynamic = material && style::Md3Enabled() && style::Md3Accent().isValid();
 	const auto diameter = material
 		? (_st->diameter - style::ConvertScale(2))
 		: _st->diameter;
@@ -124,17 +134,45 @@ void ToggleView::paint(QPainter &p, int left, int top, int outerWidth) {
 	auto fullWidth = diameter + _st->width;
 	auto innerDiameter = diameter - 2 * shift;
 	auto innerRadius = float64(innerDiameter) / 2.;
-	auto toggleLeft = left + anim::interpolate(0, fullWidth - diameter, toggled);
+	const auto springPos = std::clamp(rawToggled, -0.06, 1.06);
+	auto toggleLeft = left + (fullWidth - diameter) * springPos;
 	auto bgRect = style::rtlrect(left + shift, top + shift, fullWidth - 2 * shift, innerDiameter, outerWidth);
-	auto fgRect = style::rtlrect(toggleLeft, top, diameter, diameter, outerWidth);
-	auto fgBrush = anim::brush(_st->untoggledFg, _st->toggledFg, toggled);
+	auto fgRect = style::rtlrect(int(std::round(toggleLeft)), top, diameter, diameter, outerWidth);
+
+	QColor onTrack = _st->toggledFg->c;
+	QColor offTrack = _st->untoggledFg->c;
+	QColor onThumb = _st->toggledBg->c;
+	QColor offThumb = _st->untoggledBg->c;
+	if (md3Dynamic) {
+		const auto dark = (st::windowBg->c.lightness() < 128);
+		const auto pal = style::CurrentMd3Palette(dark);
+		onTrack = pal.primary;
+		offTrack = pal.outline;
+		onThumb = pal.onPrimary;
+		offThumb = pal.outline;
+	}
+	const auto lerpColor = [](const QColor &a, const QColor &b, float64 t) {
+		return QColor(
+			int(a.red() + (b.red() - a.red()) * t),
+			int(a.green() + (b.green() - a.green()) * t),
+			int(a.blue() + (b.blue() - a.blue()) * t),
+			int(a.alpha() + (b.alpha() - a.alpha()) * t));
+	};
+	const auto trackColor = lerpColor(offTrack, onTrack, toggled);
+	const auto thumbColor = lerpColor(offThumb, onThumb, toggled);
+	auto fgBrush = QBrush(trackColor);
 
 	if (material && MutedSwitches()) {
-		auto fill = anim::color(_st->untoggledFg, _st->toggledFg, toggled);
-		auto outline = fill;
+		auto fill = trackColor;
+		auto outline = trackColor;
 		fill.setAlphaF(fill.alphaF() * toggled);
-		outline.setAlphaF(outline.alphaF() * (0.45 + 0.55 * toggled));
-		const auto width = style::ConvertScaleExact(1.5);
+		outline.setAlphaF(outline.alphaF() * (0.48 + 0.52 * toggled));
+		if (md3Dynamic) {
+			const auto dark = (st::windowBg->c.lightness() < 128);
+			const auto pal = style::CurrentMd3Palette(dark);
+			fill = lerpColor(pal.surfaceContainerHighest, pal.primary, toggled);
+		}
+		const auto width = style::ConvertScaleExact(1.6);
 		auto pen = QPen(outline);
 		pen.setWidthF(width);
 		p.setPen(pen);
@@ -153,18 +191,27 @@ void ToggleView::paint(QPainter &p, int left, int top, int outerWidth) {
 	auto fgRectF = QRectF(fgRect);
 	if (material) {
 		const auto padding = (1. - toggled)
-			* style::ConvertScaleExact(4.);
+			* style::ConvertScaleExact(4.5);
+		const auto stretch = anim::Expressive()
+			? (std::sin(3.14159265358979323846 * toggled) * style::ConvertScaleExact(2.4))
+			: 0.;
 		fgRectF = fgRectF.marginsRemoved(QMarginsF(
+			padding / 2. - stretch * 0.5,
 			padding / 2.,
-			padding / 2.,
-			padding / 2.,
+			padding / 2. - stretch * 0.5,
 			padding / 2.));
 	}
-	auto pen = anim::pen(_st->untoggledFg, _st->toggledFg, toggled);
-	pen.setWidth(_st->border);
-	p.setPen(pen);
-	p.setBrush(anim::brush(_st->untoggledBg, _st->toggledBg, toggled));
-	p.drawEllipse(fgRectF);
+	if (md3Dynamic) {
+		p.setPen(Qt::NoPen);
+		p.setBrush(thumbColor);
+		p.drawRoundedRect(fgRectF, fgRectF.height() / 2., fgRectF.height() / 2.);
+	} else {
+		auto pen = anim::pen(_st->untoggledFg, _st->toggledFg, toggled);
+		pen.setWidth(_st->border);
+		p.setPen(pen);
+		p.setBrush(anim::brush(_st->untoggledBg, _st->toggledBg, toggled));
+		p.drawRoundedRect(fgRectF, fgRectF.height() / 2., fgRectF.height() / 2.);
+	}
 
 	if (material && (_locked || _st->xsize > 0)) {
 		const auto full = float64(_st->diameter);

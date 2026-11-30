@@ -642,12 +642,9 @@ void LayerStackWidget::setCacheImages() {
 	}
 	if (_mainMenu) {
 		removeBodyCache();
-		hideChildren();
-		bodyCache = Ui::GrabWidget(parentWidget());
-		showChildren();
 		mainMenuCache = Ui::Shadow::grab(_mainMenu, st::boxRoundShadow, RectPart::Right);
 	}
-	setAttribute(Qt::WA_OpaquePaintEvent, !bodyCache.isNull());
+	setAttribute(Qt::WA_OpaquePaintEvent, false);
 	updateLayerBoxes();
 	_background->setCacheImages(std::move(bodyCache), std::move(mainMenuCache), std::move(specialLayerCache), std::move(layerCache));
 }

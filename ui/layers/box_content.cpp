@@ -490,9 +490,17 @@ void BoxContent::paintEvent(QPaintEvent *e) {
 	Painter p(this);
 
 	if (testAttribute(Qt::WA_OpaquePaintEvent)) {
-		const auto &color = getDelegate()->style().bg;
-		for (const auto &rect : e->region()) {
-			p.fillRect(rect, color);
+		if (style::Md3ExpressiveSurface()) {
+			const auto dark = (st::windowBg->c.lightness() < 128);
+			const auto pal = style::CurrentMd3Palette(dark);
+			for (const auto &rect : e->region()) {
+				p.fillRect(rect, pal.surfaceContainerLow);
+			}
+		} else {
+			const auto &color = getDelegate()->style().bg;
+			for (const auto &rect : e->region()) {
+				p.fillRect(rect, color);
+			}
 		}
 	}
 }

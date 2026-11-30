@@ -163,8 +163,8 @@ float64 ExdSpring(float64 dt) {
 	} else if (dt >= 1.) {
 		return 1.;
 	}
-	const auto zeta = 0.72;
-	const auto omega = 8.6;
+	const auto zeta = 0.62;
+	const auto omega = 10.2;
 	const auto damped = omega * std::sqrt(1. - zeta * zeta);
 	const auto decay = std::exp(-zeta * omega * dt);
 	const auto value = 1. - decay * (std::cos(damped * dt)

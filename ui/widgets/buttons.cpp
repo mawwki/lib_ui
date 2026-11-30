@@ -1187,8 +1187,10 @@ QPainterPath PaintGroupedRow(
 	const auto next = (below >= 0);
 	const auto topCut = prev ? (above / 2 + gap) : extra.top();
 	const auto bottomCut = next ? (below - below / 2) : extra.bottom();
-	const auto big = style::ConvertScale(18.);
-	const auto small = style::ConvertScale(4.);
+	const auto expressiveSurf = style::Md3ExpressiveSurface();
+	const auto big = style::ConvertScale(expressiveSurf ? 22. : 18.);
+	const auto small = style::ConvertScale(expressiveSurf ? 5. : 4.);
+	const auto clampedOver = std::clamp(over, 0., 1.);
 	const auto card = QRectF(
 		extra.left() + inset,
 		topCut,
@@ -1199,9 +1201,19 @@ QPainterPath PaintGroupedRow(
 		prev ? small : big,
 		next ? small : big);
 	auto hq = PainterHighQualityEnabler(p);
-	p.fillPath(
-		path,
-		GroupedMix(base, st::windowFg->c, 0.055 + 0.035 * over));
+	if (expressiveSurf) {
+		const auto dark = (st::windowBg->c.lightness() < 128);
+		const auto pal = style::CurrentMd3Palette(dark);
+		const auto fill = GroupedMix(
+			pal.surfaceContainerHigh,
+			pal.primaryContainer,
+			clampedOver * 0.48);
+		p.fillPath(path, fill);
+	} else {
+		p.fillPath(
+			path,
+			GroupedMix(base, st::windowFg->c, 0.055 + 0.035 * clampedOver));
+	}
 	return path;
 }
 
@@ -1438,8 +1450,10 @@ void SettingsButton::onStateChanged(
 			[=] { update(); },
 			from,
 			nowOver ? 1. : 0.,
-			st::exdSettingsHoverDuration,
-			anim::easeOutCubic);
+			anim::Expressive()
+				? std::max(st::exdSettingsHoverDuration, 220)
+				: st::exdSettingsHoverDuration,
+			anim::Expressive() ? anim::exdSpring : anim::easeOutCubic);
 	}
 	if (_toggle) {
 		_toggle->setStyle(isOver() ? _st.toggleOver : _st.toggle);
