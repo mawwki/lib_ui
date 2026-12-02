@@ -10,7 +10,9 @@
 #include "ui/ui_utility.h"
 #include "styles/style_basic.h"
 
+#include <QtCore/QCoreApplication>
 #include <QtCore/QPointer>
+#include <QtCore/QVariant>
 
 #include <crl/crl_on_main.h>
 #include <crl/crl.h>
@@ -187,7 +189,12 @@ void Manager::schedule() {
 			_forceImmediateUpdate = false;
 			updateQueued();
 		} else {
-			const auto next = _lastUpdateTime + kAnimationTick;
+			auto tick = kAnimationTick;
+			if (const auto app = QCoreApplication::instance()) {
+				const auto v = app->property("maw_anim_tick_ms").toInt();
+				if (v >= 1 && v <= 50) { tick = crl::time(v); }
+			}
+			const auto next = _lastUpdateTime + tick;
 			const auto now = crl::now();
 			if (now < next) {
 				_timerId = startTimer(next - now, Qt::PreciseTimer);
