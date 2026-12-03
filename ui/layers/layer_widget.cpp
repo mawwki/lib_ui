@@ -325,21 +325,25 @@ void LayerStackWidget::BackgroundWidget::paintEvent(QPaintEvent *e) {
 	if (_specialLayerCache.isNull() && !specialLayerBox.isEmpty()) {
 		// All cache images are taken together with their shadows,
 		// so we paint shadow only when there is no cache.
-		auto sides = RectPart::Left | RectPart::Right;
-		auto topCorners = (specialLayerBox.y() > 0);
-		auto bottomCorners = (specialLayerBox.y() + specialLayerBox.height() < height());
-		if (topCorners) {
-			sides |= RectPart::Top;
-		}
-		if (bottomCorners) {
-			sides |= RectPart::Bottom;
-		}
-		if (topCorners || bottomCorners) {
-			p.setClipRegion(QRegion(rect()) - specialLayerBox.marginsRemoved(QMargins(st::boxRadius, 0, st::boxRadius, 0)) - specialLayerBox.marginsRemoved(QMargins(0, st::boxRadius, 0, st::boxRadius)));
-		}
-		Ui::Shadow::paint(p, specialLayerBox, width(), st::boxRoundShadow, Ui::SpecialLayerShadowCorners(), sides);
-		if (topCorners || bottomCorners) {
-			p.setClipping(false);
+		if (ExdRoundShadow()) {
+			ExdPaintBoxShadow(p, specialLayerBox);
+		} else {
+			auto sides = RectPart::Left | RectPart::Right;
+			auto topCorners = (specialLayerBox.y() > 0);
+			auto bottomCorners = (specialLayerBox.y() + specialLayerBox.height() < height());
+			if (topCorners) {
+				sides |= RectPart::Top;
+			}
+			if (bottomCorners) {
+				sides |= RectPart::Bottom;
+			}
+			if (topCorners || bottomCorners) {
+				p.setClipRegion(QRegion(rect()) - specialLayerBox.marginsRemoved(QMargins(st::boxRadius, 0, st::boxRadius, 0)) - specialLayerBox.marginsRemoved(QMargins(0, st::boxRadius, 0, st::boxRadius)));
+			}
+			Ui::Shadow::paint(p, specialLayerBox, width(), st::boxRoundShadow, Ui::SpecialLayerShadowCorners(), sides);
+			if (topCorners || bottomCorners) {
+				p.setClipping(false);
+			}
 		}
 	}
 
