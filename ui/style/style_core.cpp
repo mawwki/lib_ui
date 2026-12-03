@@ -138,6 +138,17 @@ bool Md3ExpressiveSurface() {
 
 Md3Palette ComputeMd3Palette(const QColor &seed, bool dark) {
 	const auto validSeed = seed.isValid() ? seed : QColor(166, 151, 156);
+	const auto seedRgba = validSeed.rgba();
+	struct CacheSlot {
+		QRgb rgba = 0;
+		bool valid = false;
+		Md3Palette palette;
+	};
+	static CacheSlot cache[2];
+	auto &slot = cache[dark ? 1 : 0];
+	if (slot.valid && slot.rgba == seedRgba) {
+		return slot.palette;
+	}
 	float h = 0.f, s = 0.f, l = 0.f, a = 1.f;
 	validSeed.getHslF(&h, &s, &l, &a);
 	if (h < 0.f) {
@@ -194,6 +205,9 @@ Md3Palette ComputeMd3Palette(const QColor &seed, bool dark) {
 		pal.outline = hsl(h, surfSat * 1.15f, 0.52f);
 		pal.outlineVariant = hsl(h, surfSat * 1.20f, 0.68f, 0.40f);
 	}
+	slot.rgba = seedRgba;
+	slot.palette = pal;
+	slot.valid = true;
 	return pal;
 }
 
