@@ -10,10 +10,50 @@
 #include "ui/painter.h"
 #include "styles/style_widgets.h"
 
+#include "ui/effects/animations.h"
+
 #include <QtGui/QtEvents>
+#include <unordered_map>
 
 namespace Ui::Menu {
 namespace {
+
+struct ActionHoverState {
+	Ui::Animations::Simple anim;
+	bool lastSelected = false;
+};
+
+[[nodiscard]] std::unordered_map<const Action*, ActionHoverState*> &ActionHoverMap() {
+	static auto result = std::unordered_map<const Action*, ActionHoverState*>();
+	return result;
+}
+
+[[nodiscard]] float64 ActionHoverProgress(Action *self, bool selected) {
+	auto &map = ActionHoverMap();
+	auto it = map.find(self);
+	ActionHoverState *state = nullptr;
+	if (it == map.end()) {
+		state = self->lifetime().make_state<ActionHoverState>();
+		state->lastSelected = selected;
+		map.emplace(self, state);
+		self->lifetime().add([raw = self] {
+			ActionHoverMap().erase(raw);
+		});
+		return selected ? 1. : 0.;
+	}
+	state = it->second;
+	if (state->lastSelected != selected) {
+		const auto from = state->anim.value(state->lastSelected ? 1. : 0.);
+		state->lastSelected = selected;
+		state->anim.start(
+			[raw = self] { raw->update(); },
+			from,
+			selected ? 1. : 0.,
+			selected ? 180 : 200,
+			anim::Expressive() ? anim::exdEmphasized : anim::easeOutCubic);
+	}
+	return std::clamp(state->anim.value(selected ? 1. : 0.), 0., 1.);
+}
 
 [[nodiscard]] TextWithEntities ParseMenuItem(const QString &text) {
 	auto result = TextWithEntities();
@@ -97,10 +137,13 @@ void Action::paintEvent(QPaintEvent *e) {
 }
 
 void Action::paintBackground(QPainter &p, bool selected) {
+	const auto over = ActionHoverProgress(this, selected);
 	if (const auto radius = st::menuItemBgRadius; radius > 0) {
 		p.fillRect(0, 0, width(), _height, _st.itemBg);
-		if (selected) {
+		if (over > 0.) {
 			auto hq = PainterHighQualityEnabler(p);
+			p.save();
+			p.setOpacity(p.opacity() * over);
 			p.setPen(Qt::NoPen);
 			p.setBrush(_st.itemBgOver);
 			p.drawRoundedRect(
@@ -108,15 +151,17 @@ void Action::paintBackground(QPainter &p, bool selected) {
 					st::menuItemBgMargins),
 				radius,
 				radius);
+			p.restore();
 		}
 		return;
 	}
-	if (selected && _st.itemBgOver->c.alpha() < 255) {
-		p.fillRect(0, 0, width(), _height, _st.itemBg);
+	p.fillRect(0, 0, width(), _height, _st.itemBg);
+	if (over > 0.) {
+		p.save();
+		p.setOpacity(p.opacity() * over);
+		p.fillRect(QRect(0, 0, width(), _height), _st.itemBgOver);
+		p.restore();
 	}
-	p.fillRect(
-		QRect(0, 0, width(), _height),
-		selected ? _st.itemBgOver : _st.itemBg);
 }
 
 void Action::paintText(Painter &p) {
@@ -135,11 +180,20 @@ void Action::paint(Painter &p) {
 	if (enabled) {
 		RippleButton::paintRipple(p, 0, 0);
 	}
+	const auto hoverT = ActionHoverProgress(this, selected);
+	const auto nudge = anim::Expressive()
+		? (hoverT * style::ConvertScaleExact(2.5))
+		: 0.;
+	p.save();
+	if (nudge > 0.05) {
+		p.translate(nudge, 0.);
+	}
 	if (const auto icon = (selected ? _iconOver : _icon)) {
 		icon->paint(p, _st.itemIconPosition, width());
 	}
 	p.setPen(selected ? _st.itemFgOver : (enabled ? _st.itemFg : _st.itemFgDisabled));
 	paintText(p);
+	p.restore();
 	if (hasSubmenu()) {
 		const auto skip = _st.itemRightSkip;
 		const auto left = width() - skip - _st.arrow.width();

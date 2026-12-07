@@ -170,7 +170,10 @@ void LayerStackWidget::BackgroundWidget::refreshBodyCache(
 void LayerStackWidget::BackgroundWidget::startAnimation(
 		Action action,
 		crl::time duration) {
-	_duration = (duration > 0) ? duration : st::boxDuration;
+	const auto baseDuration = (duration > 0) ? duration : st::boxDuration;
+	_duration = anim::Expressive()
+		? std::max(baseDuration, crl::time(320))
+		: baseDuration;
 	if (action == Action::ShowMainMenu) {
 		setMainMenuShown(true);
 	} else if (action != Action::HideLayer
@@ -265,7 +268,9 @@ void LayerStackWidget::BackgroundWidget::checkWasShown(bool wasShown) {
 			wasShown ? 1. : 0.,
 			wasShown ? 0. : 1.,
 			_duration,
-			wasShown ? anim::linear : anim::easeOutCirc);
+			wasShown
+				? (anim::Expressive() ? anim::easeOutCubic : anim::linear)
+				: (anim::Expressive() ? anim::exdEmphasized : anim::easeOutCirc));
 	}
 }
 
@@ -364,15 +369,21 @@ void LayerStackWidget::BackgroundWidget::paintEvent(QPaintEvent *e) {
 		p.fillRect(bg, st::layerBg);
 	}
 
-	const auto exdScaled = [&](float64 progress, auto &&draw) {
+	const auto exdScaled = [&](float64 progress, const QRect &boxRect, auto &&draw) {
 		if (!anim::Expressive() || progress >= 1.) {
 			draw();
 			return;
 		}
-		const auto shift = (1. - anim::ExdEmphasized(progress))
-			* style::ConvertScale(16);
+		const auto clamped = std::clamp(progress, 0., 1.);
+		const auto eased = anim::ExdEmphasized(clamped);
+		const auto shift = (1. - eased) * style::ConvertScale(16);
+		const auto scale = 0.92 + 0.08 * eased;
+		const auto center = QRectF(boxRect).center();
 		p.save();
-		p.translate(0., std::round(shift));
+		p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+		p.translate(center.x(), center.y() + shift);
+		p.scale(scale, scale);
+		p.translate(-center);
 		draw();
 		p.restore();
 	};
@@ -382,7 +393,7 @@ void LayerStackWidget::BackgroundWidget::paintEvent(QPaintEvent *e) {
 			: specialLayerOpacity);
 		auto cacheLeft = specialLayerBox.x() - st::boxRoundShadow.extend.left();
 		auto cacheTop = specialLayerBox.y() - (specialLayerBox.y() > 0 ? st::boxRoundShadow.extend.top() : 0);
-		exdScaled(specialLayerOpacity, [&] {
+		exdScaled(specialLayerOpacity, specialLayerBox, [&] {
 			p.drawPixmapLeft(cacheLeft, cacheTop, width(), _specialLayerCache);
 		});
 	}
@@ -404,7 +415,7 @@ void LayerStackWidget::BackgroundWidget::paintEvent(QPaintEvent *e) {
 		p.setOpacity(anim::Expressive()
 			? anim::ExdEmphasized(layerOpacity)
 			: layerOpacity);
-		exdScaled(layerOpacity, [&] {
+		exdScaled(layerOpacity, layerBox, [&] {
 			p.drawPixmapLeft(layerBox.topLeft() - QPoint(st::boxRoundShadow.extend.left(), st::boxRoundShadow.extend.top()), width(), _layerCache);
 		});
 	}

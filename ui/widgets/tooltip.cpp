@@ -15,6 +15,7 @@
 #include "ui/wrap/padding_wrap.h"
 #include "ui/qt_object_factory.h"
 #include "base/invoke_queued.h"
+#include "ui/effects/animations.h"
 #include "styles/style_widgets.h"
 
 #include <QtGui/QScreen>
@@ -171,7 +172,27 @@ void Tooltip::popup(const QPoint &m, const QString &text, const style::Tooltip *
 	setFixedSize(s);
 
 	_hideByLeaveTimer.cancel();
-	show();
+	if (anim::Expressive() && !anim::Disabled() && _useTransparency) {
+		static auto anim = Ui::Animations::Simple();
+		anim.stop();
+		setWindowOpacity(0.);
+		show();
+		anim.start(
+			[weak = base::make_weak(this)] {
+				if (const auto strong = weak.get()) {
+					const auto v = std::clamp(anim.value(1.), 0., 1.);
+					strong->setWindowOpacity(v);
+					strong->update();
+				}
+			},
+			0.,
+			1.,
+			150,
+			anim::exdEmphasized);
+	} else {
+		setWindowOpacity(1.);
+		show();
+	}
 }
 
 void Tooltip::paintEvent(QPaintEvent *e) {
@@ -305,7 +326,14 @@ void ImportantTooltip::toggleAnimated(bool visible) {
 			return;
 		}
 		hideChildren();
-		_visibleAnimation.start([this] { animationCallback(); }, _visible ? 0. : 1., _visible ? 1. : 0., _st.duration, anim::easeOutCirc);
+		_visibleAnimation.start(
+			[this] { animationCallback(); },
+			_visible ? 0. : 1.,
+			_visible ? 1. : 0.,
+			_st.duration,
+			anim::Expressive()
+				? (_visible ? anim::exdEmphasized : anim::easeOutCubic)
+				: anim::easeOutCirc);
 	} else if (visible && isHidden()) {
 		show();
 	}

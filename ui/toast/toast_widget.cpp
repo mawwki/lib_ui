@@ -571,13 +571,25 @@ void Widget::scheduleChildrenPaintRestore() {
 void Widget::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
+	const auto clampedLevel = std::clamp(_shownLevel, 0., 1.);
 	const auto opacity = (_attach == RectPart::None)
-		? _shownLevel
-		: 1.;
+		? clampedLevel
+		: (anim::Expressive() ? std::clamp(clampedLevel * 1.4, 0., 1.) : 1.);
 	if (opacity < 1.) {
 		paintToProxy();
+		p.save();
 		p.setOpacity(opacity);
+		if (anim::Expressive() && _attach == RectPart::None) {
+			const auto scale = 0.92 + 0.08 * clampedLevel;
+			const auto lift = (1. - clampedLevel) * style::ConvertScale(8);
+			const auto c = QRectF(rect()).center();
+			p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+			p.translate(c.x(), c.y() + lift);
+			p.scale(scale, scale);
+			p.translate(-c);
+		}
 		p.drawImage(0, 0, _shownProxy);
+		p.restore();
 		disableChildrenPaintOnce();
 		return;
 	}

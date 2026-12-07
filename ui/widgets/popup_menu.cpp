@@ -402,8 +402,22 @@ void PopupMenu::paintEvent(QPaintEvent *e) {
 				.toggling = true,
 			});
 		}
-		p.setOpacity(_a_opacity.value(0.));
+		const auto progress = std::clamp(_a_opacity.value(0.), 0., 1.);
+		p.save();
+		p.setOpacity(progress);
+		if (anim::Expressive() && _hiding && progress < 1.) {
+			const auto scale = 0.95 + 0.05 * progress;
+			const auto c = QRectF(_inner).center();
+			const auto yShift = (1. - progress) * style::ConvertScale(4)
+				* ((_origin == PanelAnimation::Origin::BottomLeft
+					|| _origin == PanelAnimation::Origin::BottomRight) ? 1. : -1.);
+			p.translate(c.x(), c.y() + yShift);
+			p.scale(scale, scale);
+			p.translate(-c);
+			p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+		}
 		p.drawPixmap(0, 0, _cache);
+		p.restore();
 	} else if (_hiding || isHidden()) {
 		hideFinished();
 	} else if (_showAnimation) {
@@ -848,7 +862,10 @@ void PopupMenu::startOpacityAnimation(bool hiding) {
 		[=] { opacityAnimationCallback(); },
 		_hiding ? 1. : 0.,
 		_hiding ? 0. : 1.,
-		_st.duration);
+		_st.duration,
+		anim::Expressive()
+			? (_hiding ? anim::easeOutCubic : anim::exdEmphasized)
+			: anim::linear);
 }
 
 void PopupMenu::showStarted() {

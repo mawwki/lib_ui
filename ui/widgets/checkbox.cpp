@@ -18,9 +18,47 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
 namespace Ui {
 namespace {
+
+struct CheckboxHoverMotion {
+	Ui::Animations::Simple anim;
+	bool lastOver = false;
+};
+
+[[nodiscard]] std::unordered_map<const Checkbox*, CheckboxHoverMotion*> &CheckboxHoverMap() {
+	static auto result = std::unordered_map<const Checkbox*, CheckboxHoverMotion*>();
+	return result;
+}
+
+[[nodiscard]] float64 CheckboxHoverProgress(Checkbox *w, bool over) {
+	auto &map = CheckboxHoverMap();
+	auto it = map.find(w);
+	CheckboxHoverMotion *state = nullptr;
+	if (it == map.end()) {
+		state = w->lifetime().make_state<CheckboxHoverMotion>();
+		state->lastOver = over;
+		map.emplace(w, state);
+		w->lifetime().add([raw = w] {
+			CheckboxHoverMap().erase(raw);
+		});
+		return over ? 1. : 0.;
+	}
+	state = it->second;
+	if (state->lastOver != over) {
+		const auto from = state->anim.value(state->lastOver ? 1. : 0.);
+		state->lastOver = over;
+		state->anim.start(
+			[raw = w] { raw->update(); },
+			from,
+			over ? 1. : 0.,
+			180,
+			anim::Expressive() ? anim::exdEmphasized : anim::easeOutCubic);
+	}
+	return std::clamp(state->anim.value(over ? 1. : 0.), 0., 1.);
+}
 
 bool MaterialSwitchesEnabled = false;
 
@@ -356,27 +394,60 @@ void CheckView::setStyle(const style::Check &st) {
 }
 
 void CheckView::paint(QPainter &p, int left, int top, int outerWidth) {
-	auto toggled = currentAnimationValue();
-	auto pen = _untoggledOverride
-		? anim::pen(*_untoggledOverride, _st->toggledFg, toggled)
-		: anim::pen(_st->untoggledFg, _st->toggledFg, toggled);
+	const auto rawToggled = currentAnimationValue();
+	const auto toggled = std::clamp(rawToggled, 0., 1.);
+	const auto md3Dynamic = MaterialSwitches() && style::Md3Enabled() && style::Md3Accent().isValid();
+	QColor activeFg = _st->toggledFg->c;
+	if (md3Dynamic) {
+		const auto dark = (st::windowBg->c.lightness() < 128);
+		activeFg = style::CurrentMd3Palette(dark).primary;
+	}
+	const auto untoggledColor = _untoggledOverride ? *_untoggledOverride : _st->untoggledFg->c;
+	const auto borderColor = anim::color(untoggledColor, activeFg, toggled);
+	auto pen = QPen(borderColor);
 	pen.setWidth(_st->thickness);
-	p.setPen(pen);
-	p.setBrush(anim::brush(
-		_st->bg,
-		(_untoggledOverride
-			? anim::color(*_untoggledOverride, _st->toggledFg, toggled)
-			: anim::color(_st->untoggledFg, _st->toggledFg, toggled)),
-		toggled));
 
+	const auto boxRect = style::rtlrect(
+		QRectF(left, top, _st->diameter, _st->diameter).marginsRemoved(
+			QMarginsF(_st->thickness / 2., _st->thickness / 2., _st->thickness / 2., _st->thickness / 2.)),
+		outerWidth);
+	const auto bounce = anim::Expressive()
+		? (1. + 0.08 * std::sin(3.14159265358979323846 * toggled))
+		: 1.;
+
+	p.save();
+	if (std::abs(bounce - 1.) > 0.002) {
+		const auto c = boxRect.center();
+		p.translate(c);
+		p.scale(bounce, bounce);
+		p.translate(-c);
+	}
+	p.setPen(pen);
+	p.setBrush(anim::color(_st->bg->c, borderColor, toggled));
 	{
 		PainterHighQualityEnabler hq(p);
-		p.drawRoundedRect(style::rtlrect(QRectF(left, top, _st->diameter, _st->diameter).marginsRemoved(QMarginsF(_st->thickness / 2., _st->thickness / 2., _st->thickness / 2., _st->thickness / 2.)), outerWidth), st::roundRadiusSmall - (_st->thickness / 2.), st::roundRadiusSmall - (_st->thickness / 2.));
+		p.drawRoundedRect(
+			boxRect,
+			st::roundRadiusSmall - (_st->thickness / 2.),
+			st::roundRadiusSmall - (_st->thickness / 2.));
 	}
 
-	if (toggled > 0) {
+	if (toggled > 0.) {
+		const auto iconScale = anim::Expressive()
+			? (0.45 + 0.55 * std::clamp(rawToggled, 0., 1.08))
+			: 1.;
+		p.save();
+		p.setOpacity(p.opacity() * std::clamp(toggled * 1.35, 0., 1.));
+		if (std::abs(iconScale - 1.) > 0.002) {
+			const auto c = boxRect.center();
+			p.translate(c);
+			p.scale(iconScale, iconScale);
+			p.translate(-c);
+		}
 		_st->icon.paint(p, QPoint(left, top), outerWidth);
+		p.restore();
 	}
+	p.restore();
 }
 
 QSize CheckView::rippleSize() const {
@@ -455,30 +526,52 @@ void RoundCheckView::setStyle(const style::Check &st) {
 }
 
 void RoundCheckView::paint(QPainter &p, int left, int top, int outerWidth) {
-	auto toggled = currentAnimationValue();
-	auto pen = _untoggledOverride
-		? anim::pen(*_untoggledOverride, _st->toggledFg, toggled)
-		: anim::pen(_st->untoggledFg, _st->toggledFg, toggled);
+	const auto rawToggled = currentAnimationValue();
+	const auto toggled = std::clamp(rawToggled, 0., 1.);
+	const auto untoggledColor = _untoggledOverride ? *_untoggledOverride : _st->untoggledFg->c;
+	const auto borderColor = anim::color(untoggledColor, _st->toggledFg->c, toggled);
+	auto pen = QPen(borderColor);
 	pen.setWidth(_st->thickness);
-	p.setPen(pen);
-	p.setBrush(anim::brush(
-		_st->bg,
-		(_untoggledOverride
-			? anim::color(*_untoggledOverride, _st->toggledFg, toggled)
-			: anim::color(_st->untoggledFg, _st->toggledFg, toggled)),
-		toggled));
 
+	const auto remove = _st->thickness / 2.;
+	const auto boxRect = style::rtlrect(
+		QRectF(left, top, _st->diameter, _st->diameter).marginsRemoved(
+			QMarginsF(remove, remove, remove, remove)),
+		outerWidth);
+	const auto bounce = anim::Expressive()
+		? (1. + 0.08 * std::sin(3.14159265358979323846 * toggled))
+		: 1.;
+
+	p.save();
+	if (std::abs(bounce - 1.) > 0.002) {
+		const auto c = boxRect.center();
+		p.translate(c);
+		p.scale(bounce, bounce);
+		p.translate(-c);
+	}
+	p.setPen(pen);
+	p.setBrush(anim::color(_st->bg->c, borderColor, toggled));
 	{
 		PainterHighQualityEnabler hq(p);
-		const auto remove = _st->thickness / 2.;
-		p.drawEllipse(style::rtlrect(
-			QRectF(left, top, _st->diameter, _st->diameter).marginsRemoved(
-				QMarginsF(remove, remove, remove, remove)), outerWidth));
+		p.drawEllipse(boxRect);
 	}
 
-	if (toggled > 0) {
+	if (toggled > 0.) {
+		const auto iconScale = anim::Expressive()
+			? (0.45 + 0.55 * std::clamp(rawToggled, 0., 1.08))
+			: 1.;
+		p.save();
+		p.setOpacity(p.opacity() * std::clamp(toggled * 1.35, 0., 1.));
+		if (std::abs(iconScale - 1.) > 0.002) {
+			const auto c = boxRect.center();
+			p.translate(c);
+			p.scale(iconScale, iconScale);
+			p.translate(-c);
+		}
 		_st->icon.paint(p, QPoint(left, top), outerWidth);
+		p.restore();
 	}
+	p.restore();
 }
 
 QSize RoundCheckView::rippleSize() const {
@@ -519,33 +612,45 @@ void RadioView::setStyle(const style::Radio &st) {
 void RadioView::paint(QPainter &p, int left, int top, int outerWidth) {
 	PainterHighQualityEnabler hq(p);
 
-	auto toggled = currentAnimationValue();
-	auto pen = _toggledOverride
-		? (_untoggledOverride
-			? anim::pen(*_untoggledOverride, *_toggledOverride, toggled)
-			: anim::pen(_st->untoggledFg, *_toggledOverride, toggled))
-		: (_untoggledOverride
-			? anim::pen(*_untoggledOverride, _st->toggledFg, toggled)
-			: anim::pen(_st->untoggledFg, _st->toggledFg, toggled));
+	const auto rawToggled = currentAnimationValue();
+	const auto toggled = std::clamp(rawToggled, 0., 1.);
+	const auto springDot = std::clamp(rawToggled, 0., 1.12);
+	const auto md3Dynamic = !_toggledOverride && MaterialSwitches() && style::Md3Enabled() && style::Md3Accent().isValid();
+	QColor onColor = _toggledOverride ? *_toggledOverride : _st->toggledFg->c;
+	if (md3Dynamic) {
+		const auto dark = (st::windowBg->c.lightness() < 128);
+		onColor = style::CurrentMd3Palette(dark).primary;
+	}
+	const auto offColor = _untoggledOverride ? *_untoggledOverride : _st->untoggledFg->c;
+	const auto blended = anim::color(offColor, onColor, toggled);
+	auto pen = QPen(blended);
 	pen.setWidth(_st->thickness);
 	p.setPen(pen);
 	p.setBrush(_st->bg);
-	//int32 skip = qCeil(_st->thickness / 2.);
-	//p.drawEllipse(_checkRect.marginsRemoved(QMargins(skip, skip, skip, skip)));
 	const auto skip = (_st->outerSkip / 10.) + (_st->thickness / 2);
-	p.drawEllipse(style::rtlrect(QRectF(left, top, _st->diameter, _st->diameter).marginsRemoved(QMarginsF(skip, skip, skip, skip)), outerWidth));
+	const auto outerRect = style::rtlrect(
+		QRectF(left, top, _st->diameter, _st->diameter).marginsRemoved(QMarginsF(skip, skip, skip, skip)),
+		outerWidth);
+	const auto ringBounce = anim::Expressive()
+		? (1. + 0.06 * std::sin(3.14159265358979323846 * toggled))
+		: 1.;
+	p.save();
+	if (std::abs(ringBounce - 1.) > 0.002) {
+		const auto c = outerRect.center();
+		p.translate(c);
+		p.scale(ringBounce, ringBounce);
+		p.translate(-c);
+	}
+	p.drawEllipse(outerRect);
+	p.restore();
 
-	if (toggled > 0) {
+	if (springDot > 0.) {
 		p.setPen(Qt::NoPen);
-		p.setBrush(_toggledOverride
-			? (_untoggledOverride
-				? anim::brush(*_untoggledOverride, *_toggledOverride, toggled)
-				: anim::brush(_st->untoggledFg, *_toggledOverride, toggled))
-			: (_untoggledOverride
-				? anim::brush(*_untoggledOverride, _st->toggledFg, toggled)
-				: anim::brush(_st->untoggledFg, _st->toggledFg, toggled)));
+		p.setBrush(blended);
 
-		const auto skip0 = _st->diameter / 2., skip1 = _st->skip / 10., checkSkip = skip0 * (1. - toggled) + skip1 * toggled;
+		const auto skip0 = _st->diameter / 2.;
+		const auto skip1 = _st->skip / 10.;
+		const auto checkSkip = std::max(skip + 0.5, skip0 * (1. - springDot) + skip1 * springDot);
 		p.drawEllipse(style::rtlrect(QRectF(left, top, _st->diameter, _st->diameter).marginsRemoved(QMarginsF(checkSkip, checkSkip, checkSkip, checkSkip)), outerWidth));
 		//int32 fskip = qFloor(checkSkip), cskip = qCeil(checkSkip);
 		//if (2 * fskip < _checkRect.width()) {
@@ -830,12 +935,24 @@ void Checkbox::paintEvent(QPaintEvent *e) {
 		paintRipple(p, check.topLeft() + _st.rippleAreaPosition, &color);
 	}
 
+	const auto hoverT = isDisabled() ? 0. : CheckboxHoverProgress(this, isOver());
 	auto realCheckRect = myrtlrect(check);
 	if (realCheckRect.intersects(e->rect())) {
 		if (isDisabled()) {
 			p.drawPixmapLeft(check.left(), check.top(), width(), _checkCache);
 		} else {
-			_check->paint(p, check.left(), check.top(), width());
+			const auto checkScale = 1. + 0.08 * hoverT;
+			if (std::abs(checkScale - 1.) > 0.002) {
+				const auto c = QRectF(realCheckRect).center();
+				p.save();
+				p.translate(c);
+				p.scale(checkScale, checkScale);
+				p.translate(-c);
+				_check->paint(p, check.left(), check.top(), width());
+				p.restore();
+			} else {
+				_check->paint(p, check.left(), check.top(), width());
+			}
 		}
 	}
 	if (realCheckRect.contains(e->rect()) || _text.isEmpty()) {

@@ -41,7 +41,12 @@ Instance::Instance(
 		[=] { shownAnimationCallback(); },
 		0.,
 		1.,
-		_sliding ? _st->durationSlide : _st->durationFadeIn);
+		_sliding
+			? (anim::Expressive() ? std::max(_st->durationSlide, 280) : _st->durationSlide)
+			: (anim::Expressive() ? std::max(_st->durationFadeIn, 220) : _st->durationFadeIn),
+		anim::Expressive()
+			? (_sliding ? anim::exdSpring : anim::exdEmphasized)
+			: anim::easeOutCubic);
 }
 
 void SetDefaultParent(not_null<QWidget*> parent) {
@@ -110,7 +115,8 @@ void Instance::hideAnimated() {
 		[=] { shownAnimationCallback(); },
 		1.,
 		0.,
-		_sliding ? _st->durationSlide : _st->durationFadeOut);
+		_sliding ? _st->durationSlide : _st->durationFadeOut,
+		anim::Expressive() ? anim::easeInCubic : anim::easeOutCubic);
 }
 
 void Instance::hide() {

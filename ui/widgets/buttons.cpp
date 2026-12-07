@@ -18,11 +18,119 @@
 #include "ui/round_rect.h"
 #include "styles/palette.h"
 
+#include <QtCore/QCoreApplication>
 #include <QtGui/QtEvents>
 #include <QtGui/QPainterPath>
 
+#include <unordered_map>
+
 namespace Ui {
 namespace {
+
+[[nodiscard]] int MawAnimIntensity() {
+	if (anim::Disabled()) {
+		return 0;
+	}
+	if (const auto app = QCoreApplication::instance()) {
+		const auto h = app->property("maw_anim_hover");
+		if (h.isValid() && !h.toBool()) {
+			return 0;
+		}
+		const auto v = app->property("maw_anim_intensity");
+		if (v.isValid()) {
+			return std::clamp(v.toInt(), 0, 2);
+		}
+	}
+	return anim::Expressive() ? 2 : 1;
+}
+
+struct ButtonMotionState {
+	Ui::Animations::Simple hover;
+	Ui::Animations::Simple press;
+	bool wasOver = false;
+	bool wasDown = false;
+};
+
+[[nodiscard]] std::unordered_map<const QWidget*, ButtonMotionState*> &ButtonMotionMap() {
+	static auto result = std::unordered_map<const QWidget*, ButtonMotionState*>();
+	return result;
+}
+
+[[nodiscard]] ButtonMotionState *FindButtonMotion(const QWidget *w) {
+	const auto &map = ButtonMotionMap();
+	const auto it = map.find(w);
+	return (it != map.end()) ? it->second : nullptr;
+}
+
+[[nodiscard]] ButtonMotionState *EnsureButtonMotion(not_null<AbstractButton*> w) {
+	auto &map = ButtonMotionMap();
+	if (const auto it = map.find(w); it != map.end()) {
+		return it->second;
+	}
+	const auto state = w->lifetime().make_state<ButtonMotionState>();
+	map.emplace(w, state);
+	w->lifetime().add([raw = w.get()] {
+		ButtonMotionMap().erase(raw);
+	});
+	return state;
+}
+
+void UpdateButtonMotion(
+		not_null<AbstractButton*> w,
+		bool over,
+		bool down,
+		bool animatePress = true) {
+	const auto intensity = MawAnimIntensity();
+	if (intensity <= 0) {
+		if (const auto state = FindButtonMotion(w)) {
+			state->hover.stop();
+			state->press.stop();
+			state->wasOver = over;
+			state->wasDown = down;
+		}
+		return;
+	}
+	const auto state = EnsureButtonMotion(w);
+	const auto targetOver = over || down;
+	if (state->wasOver != targetOver) {
+		const auto from = state->hover.value(state->wasOver ? 1. : 0.);
+		state->wasOver = targetOver;
+		state->hover.start(
+			[raw = w.get()] { raw->update(); },
+			from,
+			targetOver ? 1. : 0.,
+			targetOver ? 210 : 190,
+			anim::Expressive() ? anim::exdEmphasized : anim::easeOutCubic);
+	}
+	if (animatePress && state->wasDown != down) {
+		const auto from = state->press.value(state->wasDown ? 1. : 0.);
+		state->wasDown = down;
+		state->press.start(
+			[raw = w.get()] { raw->update(); },
+			from,
+			down ? 1. : 0.,
+			down ? 95 : (intensity >= 2 ? 260 : 180),
+			down
+				? anim::easeOutCubic
+				: (intensity >= 2 && anim::Expressive()
+					? anim::exdSpring
+					: anim::easeOutCubic));
+	}
+}
+
+[[nodiscard]] float64 ButtonHoverProgress(const AbstractButton *w, bool over) {
+	if (const auto state = FindButtonMotion(w)) {
+		return std::clamp(state->hover.value(over ? 1. : 0.), 0., 1.);
+	}
+	return over ? 1. : 0.;
+}
+
+[[nodiscard]] float64 ButtonPressProgress(const AbstractButton *w, bool down) {
+	if (const auto state = FindButtonMotion(w)) {
+		return std::clamp(state->press.value(down ? 1. : 0.), -0.08, 1.08);
+	}
+	return down ? 1. : 0.;
+}
 
 class SimpleRippleButton : public RippleButton {
 public:
@@ -203,12 +311,12 @@ LinkButton::LinkButton(
 void LinkButton::paintEvent(QPaintEvent *e) {
 	Painter p(this);
 
-	const auto &font = (isOver() ? _st.overFont : _st.font);
+	const auto over = isOver();
+	const auto hoverT = ButtonHoverProgress(this, over);
+	const auto &font = (over ? _st.overFont : _st.font);
 	const auto pen = _textFgOverride.has_value()
 		? QPen(*_textFgOverride)
-		: isOver()
-		? _st.overColor
-		: _st.color;
+		: QPen(anim::color(_st.color, _st.overColor, hoverT));
 	p.setFont(font);
 	p.setPen(pen);
 	const auto left = _st.padding.left();
@@ -243,6 +351,7 @@ void LinkButton::setColorOverride(std::optional<QColor> textFg) {
 }
 
 void LinkButton::onStateChanged(State was, StateChangeSource source) {
+	UpdateButtonMotion(this, isOver(), isDown(), false);
 	update();
 }
 
@@ -311,6 +420,11 @@ void RippleButton::paintRipple(QPainter &p, int x, int y, const QColor *colorOve
 }
 
 void RippleButton::onStateChanged(State was, StateChangeSource source) {
+	UpdateButtonMotion(
+		this,
+		isOver() && !isDisabled(),
+		isDown() && !isDisabled(),
+		true);
 	update();
 
 	auto wasDown = static_cast<bool>(was & StateFlag::Down);
@@ -422,23 +536,33 @@ QPoint FlatButton::prepareRippleStartPosition() const {
 void FlatButton::paintEvent(QPaintEvent *e) {
 	QPainter p(this);
 
+	const auto over = isOver();
+	const auto hoverT = ButtonHoverProgress(this, over || isDown());
 	if (exdPill()) {
 		const auto pill = exdPillRect();
 		const auto radius = std::min(_st.exdRadius, pill.height() / 2);
+		const auto pressT = ButtonPressProgress(this, isDown());
+		const auto scale = 1. + 0.020 * hoverT - 0.045 * pressT;
+		if (std::abs(scale - 1.) > 0.001) {
+			const auto c = QRectF(pill).center();
+			p.translate(c);
+			p.scale(scale, scale);
+			p.translate(-c);
+		}
 		{
 			auto hq = PainterHighQualityEnabler(p);
 			p.setPen(Qt::NoPen);
-			p.setBrush(isOver() ? _st.overBgColor : _st.bgColor);
+			p.setBrush(anim::color(_st.bgColor, _st.overBgColor, hoverT));
 			p.drawRoundedRect(pill, radius, radius);
 		}
 		paintRipple(p, pill.topLeft());
 
-		p.setFont(isOver() ? _st.overFont : _st.font);
+		p.setFont(over ? _st.overFont : _st.font);
 		p.setRenderHint(QPainter::TextAntialiasing);
 		if (_colorOverride) {
 			p.setPen(*_colorOverride);
 		} else {
-			p.setPen(isOver() ? _st.overColor : _st.color);
+			p.setPen(anim::color(_st.color, _st.overColor, hoverT));
 		}
 		auto text = _text;
 		if (!text.isEmpty() && text == text.toUpper()) {
@@ -452,16 +576,16 @@ void FlatButton::paintEvent(QPaintEvent *e) {
 	}
 
 	const auto inner = QRect(0, height() - _st.height, width(), _st.height);
-	p.fillRect(inner, isOver() ? _st.overBgColor : _st.bgColor);
+	p.fillRect(inner, anim::color(_st.bgColor, _st.overBgColor, hoverT));
 
 	paintRipple(p, 0, 0);
 
-	p.setFont(isOver() ? _st.overFont : _st.font);
+	p.setFont(over ? _st.overFont : _st.font);
 	p.setRenderHint(QPainter::TextAntialiasing);
 	if (_colorOverride) {
 		p.setPen(*_colorOverride);
 	} else {
-		p.setPen(isOver() ? _st.overColor : _st.color);
+		p.setPen(anim::color(_st.color, _st.overColor, hoverT));
 	}
 
 	const auto textRect = inner.marginsRemoved(
@@ -693,15 +817,31 @@ void RoundButton::paintEvent(QPaintEvent *e) {
 			rect.paint(p, fill);
 		}
 	};
+	const auto over = isOver();
+	const auto down = isDown();
+	const auto hoverT = ButtonHoverProgress(this, over || down);
+	const auto pressT = ButtonPressProgress(this, down);
+	const auto pressScale = 1. + 0.018 * hoverT - 0.045 * pressT;
+	if (std::abs(pressScale - 1.) > 0.001) {
+		const auto c = QRectF(rounded).center();
+		p.translate(c);
+		p.scale(pressScale, pressScale);
+		p.translate(-c);
+	}
 	if (_penOverride && !_rippleOverride) {
 		paintRipple(p, rounded.topLeft());
 	}
 	drawRect(_roundRect);
 
-	auto over = isOver();
-	auto down = isDown();
-	if (!_brushOverride && (over || down)) {
-		drawRect(_roundRectOver);
+	if (!_brushOverride && hoverT > 0.) {
+		if (hoverT < 1.) {
+			p.save();
+			p.setOpacity(p.opacity() * hoverT);
+			drawRect(_roundRectOver);
+			p.restore();
+		} else {
+			drawRect(_roundRectOver);
+		}
 	}
 
 	if (!_penOverride || _rippleOverride) {
@@ -831,6 +971,16 @@ void IconButton::paintEvent(QPaintEvent *e) {
 
 	paintRipple(p, _st.rippleAreaPosition, _rippleColorOverride ? &(*_rippleColorOverride)->c : nullptr);
 
+	const auto hoverT = ButtonHoverProgress(this, isOver() && !isDisabled());
+	const auto pressT = ButtonPressProgress(this, isDown());
+	const auto iconScale = 1. + 0.07 * hoverT - 0.11 * pressT;
+	if (std::abs(iconScale - 1.) > 0.002) {
+		const auto c = QRectF(rect()).center();
+		p.translate(c);
+		p.scale(iconScale, iconScale);
+		p.translate(-c);
+	}
+
 	const auto overIconOpacity = iconOverOpacity();
 	const auto overIcon = [&] {
 		if (_iconOverrideOver) {
@@ -883,7 +1033,12 @@ void IconButton::onStateChanged(State was, StateChangeSource source) {
 		if (_st.duration) {
 			auto from = over ? 0. : 1.;
 			auto to = over ? 1. : 0.;
-			_a_over.start([this] { update(); }, from, to, _st.duration);
+			_a_over.start(
+				[this] { update(); },
+				from,
+				to,
+				_st.duration,
+				anim::Expressive() ? anim::exdEmphasized : anim::linear);
 		} else {
 			update();
 		}
@@ -930,7 +1085,8 @@ void CrossButton::toggle(bool visible, anim::type animated) {
 				[=] { animationCallback(); },
 				_shown ? 0. : 1.,
 				_shown ? 1. : 0.,
-				_st.duration);
+				_st.duration,
+				anim::Expressive() ? anim::exdEmphasized : anim::linear);
 		}
 	}
 	if (animated == anim::type::instant) {
@@ -1356,12 +1512,28 @@ void SettingsButton::paintEvent(QPaintEvent *e) {
 		paintRipple(p, 0, 0);
 		p.restore();
 	} else {
-		paintBg(p, e->rect(), paintOver);
+		if (overProgress > 0. && overProgress < 1.) {
+			p.fillRect(
+				e->rect(),
+				anim::color(_st.textBg, _st.textBgOver, std::clamp(overProgress, 0., 1.)));
+		} else {
+			paintBg(p, e->rect(), paintOver);
+		}
 		paintRipple(p, 0, 0);
 	}
 
 	const auto outerw = width();
-	paintText(p, paintOver, outerw);
+	const auto glide = anim::Expressive()
+		? (std::clamp(overProgress, 0., 1.) * style::ConvertScaleExact(2.8))
+		: 0.;
+	if (glide > 0.05) {
+		p.save();
+		p.translate(glide, 0.);
+		paintText(p, paintOver, outerw);
+		p.restore();
+	} else {
+		paintText(p, paintOver, outerw);
+	}
 
 	if (_toggle) {
 		paintToggle(p, outerw);
