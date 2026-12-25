@@ -125,13 +125,6 @@ void UpdateButtonMotion(
 	return over ? 1. : 0.;
 }
 
-[[nodiscard]] float64 ButtonPressProgress(const AbstractButton *w, bool down) {
-	if (const auto state = FindButtonMotion(w)) {
-		return std::clamp(state->press.value(down ? 1. : 0.), -0.08, 1.08);
-	}
-	return down ? 1. : 0.;
-}
-
 class SimpleRippleButton : public RippleButton {
 public:
 	using RippleButton::RippleButton;
@@ -261,6 +254,14 @@ protected:
 		QRectF r,
 		float64 top,
 		float64 bottom) {
+	const auto maxR = std::max(0., std::min(r.width(), r.height()) / 2.);
+	top = std::clamp(top, 0., maxR);
+	bottom = std::clamp(bottom, 0., maxR);
+	if (top + bottom > r.height() && (top + bottom) > 0.) {
+		const auto scale = r.height() / (top + bottom);
+		top *= scale;
+		bottom *= scale;
+	}
 	auto path = QPainterPath();
 	path.moveTo(r.left() + top, r.top());
 	path.lineTo(r.right() - top, r.top());
@@ -541,14 +542,6 @@ void FlatButton::paintEvent(QPaintEvent *e) {
 	if (exdPill()) {
 		const auto pill = exdPillRect();
 		const auto radius = std::min(_st.exdRadius, pill.height() / 2);
-		const auto pressT = ButtonPressProgress(this, isDown());
-		const auto scale = 1. + 0.020 * hoverT - 0.045 * pressT;
-		if (std::abs(scale - 1.) > 0.001) {
-			const auto c = QRectF(pill).center();
-			p.translate(c);
-			p.scale(scale, scale);
-			p.translate(-c);
-		}
 		{
 			auto hq = PainterHighQualityEnabler(p);
 			p.setPen(Qt::NoPen);
@@ -820,14 +813,6 @@ void RoundButton::paintEvent(QPaintEvent *e) {
 	const auto over = isOver();
 	const auto down = isDown();
 	const auto hoverT = ButtonHoverProgress(this, over || down);
-	const auto pressT = ButtonPressProgress(this, down);
-	const auto pressScale = 1. + 0.018 * hoverT - 0.045 * pressT;
-	if (std::abs(pressScale - 1.) > 0.001) {
-		const auto c = QRectF(rounded).center();
-		p.translate(c);
-		p.scale(pressScale, pressScale);
-		p.translate(-c);
-	}
 	if (_penOverride && !_rippleOverride) {
 		paintRipple(p, rounded.topLeft());
 	}
@@ -970,16 +955,6 @@ void IconButton::paintEvent(QPaintEvent *e) {
 	Painter p(this);
 
 	paintRipple(p, _st.rippleAreaPosition, _rippleColorOverride ? &(*_rippleColorOverride)->c : nullptr);
-
-	const auto hoverT = ButtonHoverProgress(this, isOver() && !isDisabled());
-	const auto pressT = ButtonPressProgress(this, isDown());
-	const auto iconScale = 1. + 0.07 * hoverT - 0.11 * pressT;
-	if (std::abs(iconScale - 1.) > 0.002) {
-		const auto c = QRectF(rect()).center();
-		p.translate(c);
-		p.scale(iconScale, iconScale);
-		p.translate(-c);
-	}
 
 	const auto overIconOpacity = iconOverOpacity();
 	const auto overIcon = [&] {
@@ -1344,8 +1319,8 @@ QPainterPath PaintGroupedRow(
 	const auto topCut = prev ? (above / 2 + gap) : extra.top();
 	const auto bottomCut = next ? (below - below / 2) : extra.bottom();
 	const auto expressiveSurf = style::Md3ExpressiveSurface();
-	const auto big = style::ConvertScale(expressiveSurf ? 22. : 18.);
-	const auto small = style::ConvertScale(expressiveSurf ? 5. : 4.);
+	const auto big = style::ConvertScale(expressiveSurf ? 16. : 18.);
+	const auto small = style::ConvertScale(4.);
 	const auto clampedOver = std::clamp(over, 0., 1.);
 	const auto card = QRectF(
 		extra.left() + inset,

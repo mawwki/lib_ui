@@ -2967,18 +2967,42 @@ void InputField::paintFlatSurrounding(
 		QRect clip,
 		float64 errorDegree,
 		float64 focusedDegree) {
+	const auto md3e = style::Md3ExpressiveSurface();
 	if (_st.textBg->c.alphaF() > 0.) {
-		if (style::Md3ExpressiveSurface()) {
+		if (md3e) {
 			const auto dark = (st::windowBg->c.lightness() < 128);
 			const auto pal = style::CurrentMd3Palette(dark);
-			const auto r = qreal(style::ConvertScale(8));
+			const auto r = std::min(
+				qreal(style::ConvertScale(12)),
+				std::min(width(), height()) * 0.45);
 			PainterHighQualityEnabler hq(p);
 			p.setPen(Qt::NoPen);
-			p.setBrush(pal.surfaceContainerHigh);
-			p.drawRoundedRect(QRectF(0, 0, width(), height() + r), r, r);
+			p.setBrush(pal.surfaceContainerHighest);
+			p.drawRoundedRect(QRectF(0, 0, width(), height()), r, r);
+			const auto clampedFocus = std::clamp(focusedDegree, 0., 1.);
+			const auto clampedError = std::clamp(errorDegree, 0., 1.);
+			const auto ringStrength = std::max(clampedFocus, clampedError);
+			if (ringStrength > 0.02) {
+				const auto ringColor = anim::color(
+					pal.primary,
+					_st.borderFgError->c,
+					clampedError);
+				auto pen = QPen(ringColor, 1.5);
+				p.setOpacity(ringStrength);
+				p.setPen(pen);
+				p.setBrush(Qt::NoBrush);
+				p.drawRoundedRect(
+					QRectF(0.75, 0.75, width() - 1.5, height() - 1.5),
+					std::max(0., r - 0.75),
+					std::max(0., r - 0.75));
+				p.setOpacity(1);
+			}
 		} else {
 			p.fillRect(clip, _st.textBg);
 		}
+	}
+	if (md3e && _st.textBg->c.alphaF() > 0.) {
+		return;
 	}
 	if (_st.border) {
 		p.fillRect(0, height() - _st.border, width(), _st.border, _st.borderFg);

@@ -37,7 +37,9 @@ bool ScheduleWithInvokeQueued = false;
 } // namespace
 
 void Basic::start() {
-	Expects(ManagerInstance != nullptr);
+	if (!ManagerInstance) {
+		return;
+	}
 
 	if (animating()) {
 		restart();
@@ -47,7 +49,10 @@ void Basic::start() {
 }
 
 void Basic::stop() {
-	Expects(ManagerInstance != nullptr);
+	if (!ManagerInstance) {
+		_started = -1;
+		return;
+	}
 
 	if (animating()) {
 		ManagerInstance->stop(this);
@@ -91,8 +96,9 @@ Manager::Manager() {
 
 Manager::~Manager() {
 	Expects(ManagerInstance == this);
-	Expects(_active.empty());
-	Expects(_starting.empty());
+
+	_active.clear();
+	_starting.clear();
 
 	ManagerInstance = nullptr;
 }

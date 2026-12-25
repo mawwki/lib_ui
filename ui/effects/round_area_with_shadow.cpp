@@ -45,6 +45,7 @@ constexpr auto kDivider = 4;
 		int frameIndex,
 		int column,
 		QSize frame) {
+	frameIndex = std::clamp(frameIndex, 0, kFramesCount - 1);
 	const auto ratio = style::DevicePixelRatio();
 	const auto origin = QPoint(
 		frame.width() * (kDivider * column + (frameIndex % kDivider)),
@@ -78,6 +79,7 @@ ImageSubrect RoundAreaWithShadow::validateOverlayMask(
 		float64 radius,
 		int twiceRadius,
 		float64 scale) {
+	frameIndex = std::clamp(frameIndex, 0, kFramesCount - 1);
 	const auto ratio = style::DevicePixelRatio();
 	const auto cached = (scale == 1.);
 	const auto full = cached
@@ -133,6 +135,7 @@ ImageSubrect RoundAreaWithShadow::validateOverlayShadow(
 		int twiceRadius,
 		float64 scale,
 		const ImageSubrect &mask) {
+	frameIndex = std::clamp(frameIndex, 0, kFramesCount - 1);
 	const auto ratio = style::DevicePixelRatio();
 	const auto cached = (scale == 1.);
 	const auto full = cached
@@ -389,6 +392,7 @@ QRect RoundAreaWithShadow::validateShadow(
 		int frameIndex,
 		float64 scale,
 		float64 radius) {
+	frameIndex = std::clamp(frameIndex, 0, kFramesCount - 1);
 	const auto rect = FrameCacheRect(frameIndex, kShadowCacheIndex, _outer);
 	if (_validShadow[frameIndex]) {
 		return rect;
@@ -432,6 +436,7 @@ ImageSubrect RoundAreaWithShadow::validateFrame(
 		int frameIndex,
 		float64 scale,
 		float64 radius) {
+	frameIndex = std::clamp(frameIndex, 0, kFramesCount - 1);
 	const auto result = ImageSubrect{
 		&_cacheBg,
 		FrameCacheRect(frameIndex, kBgCacheIndex, _outer)

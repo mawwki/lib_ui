@@ -7,9 +7,147 @@
 #include "ui/text/text_word_parser.h"
 
 #include "styles/style_basic.h"
+#include "ui/text/text_block.h"
+#include "ui/text/text_extended_data.h"
+
+#include <QtGui/QFontMetricsF>
+#include <algorithm>
+#include <cmath>
 
 // COPIED FROM qtextlayout.cpp AND MODIFIED
 namespace Ui::Text {
+namespace {
+
+struct MargyMeasureSpec {
+	int size = -1;
+	bool isBtn = false;
+};
+
+[[nodiscard]] MargyMeasureSpec ParseMargyMeasureUrl(const QString &url) {
+	MargyMeasureSpec spec;
+	const auto isFmt = url.startsWith(u"margyfmt://"_q);
+	const auto isBtn = !isFmt && url.startsWith(u"margybtn://"_q);
+	if (!isFmt && !isBtn) {
+		return spec;
+	}
+	spec.isBtn = isBtn;
+	auto rest = url.mid(11);
+	if (isBtn) {
+		if (const auto uPos = rest.indexOf(u"&u="_q); uPos >= 0) {
+			rest = rest.left(uPos);
+		}
+	}
+	int legacyK = -1;
+	int legacyV = 0;
+	for (const auto &part : rest.split('&', Qt::SkipEmptyParts)) {
+		if (part.startsWith(u"s="_q)) {
+			spec.size = part.mid(2).toInt();
+		} else if (part.startsWith(u"k="_q)) {
+			legacyK = part.mid(2).toInt();
+		} else if (part.startsWith(u"v="_q)) {
+			legacyV = part.mid(2).toInt();
+		}
+	}
+	if (legacyK == 0) {
+		spec.size = legacyV;
+	}
+	return spec;
+}
+
+template <typename LinkUrlFn>
+[[nodiscard]] Fixed MeasureMargyRangeWidthImpl(
+		const std::vector<Block> &blocks,
+		const QString &text,
+		const style::font &baseStyleFont,
+		int from,
+		int till,
+		Fixed fallbackWidth,
+		LinkUrlFn &&linkUrl) {
+	const auto textLen = int(text.size());
+	const auto clampedTill = std::min(till, textLen);
+	if (clampedTill <= from) {
+		return fallbackWidth;
+	}
+
+	bool hasMargyMetric = false;
+	for (size_t i = 0; i < blocks.size(); ++i) {
+		const auto bStart = int(blocks[i]->position());
+		if (bStart >= clampedTill) {
+			break;
+		}
+		const auto bEnd = (i + 1 < blocks.size())
+			? int(blocks[i + 1]->position())
+			: textLen;
+		if (bEnd <= from) {
+			continue;
+		}
+		if (const auto lidx = blocks[i]->linkIndex()) {
+			const auto spec = ParseMargyMeasureUrl(linkUrl(lidx));
+			if (spec.size >= 0 || spec.isBtn) {
+				hasMargyMetric = true;
+				break;
+			}
+		}
+	}
+	if (!hasMargyMetric) {
+		return fallbackWidth;
+	}
+
+	double total = 0.0;
+	for (size_t i = 0; i < blocks.size(); ++i) {
+		const auto bStart = int(blocks[i]->position());
+		if (bStart >= clampedTill) {
+			break;
+		}
+		const auto bEnd = (i + 1 < blocks.size())
+			? int(blocks[i + 1]->position())
+			: textLen;
+		if (bEnd <= from) {
+			continue;
+		}
+		const auto sFrom = std::max(from, bStart);
+		const auto sTill = std::min(clampedTill, bEnd);
+		if (sTill <= sFrom) {
+			continue;
+		}
+		MargyMeasureSpec spec;
+		if (const auto lidx = blocks[i]->linkIndex()) {
+			spec = ParseMargyMeasureUrl(linkUrl(lidx));
+		}
+		auto f = WithFlags(baseStyleFont, blocks[i]->flags())->f;
+		if (spec.size >= 0) {
+			const auto v = std::clamp(spec.size, 0, 13);
+			const auto scale = 0.6 + 1.4 * v / 13.0;
+			const auto basePx = f.pixelSize() > 0
+				? double(f.pixelSize())
+				: (f.pointSizeF() * 1.333);
+			f.setPixelSize(std::max(6, int(std::round(basePx * scale))));
+		}
+		total += QFontMetricsF(f).horizontalAdvance(
+			text.mid(sFrom, sTill - sFrom));
+		if (spec.isBtn && sFrom == bStart) {
+			total += 8.0;
+		}
+	}
+	return Fixed(total);
+}
+
+#define MEASURE_MARGY_WIDTH(FROM, TILL, FALLBACK) \
+	((_t->_extended && !_t->_extended->links.empty()) \
+		? MeasureMargyRangeWidthImpl( \
+			_t->_blocks, \
+			_t->_text, \
+			_t->_st->font, \
+			(FROM), \
+			(TILL), \
+			(FALLBACK), \
+			[&](uint16 lidx) { \
+				const auto lnk = _t->linkByIndex(lidx); \
+				return lnk ? lnk->url() : QString(); \
+			}) \
+		: (FALLBACK))
+
+} // namespace
 
 void WordParser::LineBreakHelper::saveCurrentGlyph() {
 	// Needed to calculate the right bearing later.
@@ -112,9 +250,13 @@ void WordParser::parse() {
 			wordProcessed(_itemEnd);
 		} else if (atSpaceBreak) {
 			pushAccumulatedWord();
+			const auto spaceStart = _lbh.currentPosition;
 			accumulateWhitespaces();
 			ensureWordForRightPadding();
-			_tWords.back().add_rpadding(_lbh.spaceData.textWidth);
+			_tWords.back().add_rpadding(MEASURE_MARGY_WIDTH(
+				spaceStart,
+				_lbh.currentPosition,
+				_lbh.spaceData.textWidth));
 			wordProcessed(_lbh.currentPosition, true);
 		} else {
 			_lbh.whiteSpaceOrObject = false;
@@ -131,7 +273,10 @@ void WordParser::parse() {
 					_lbh.calculateRightBearing();
 					pushFinishedWord(
 						_wordStart,
-						_lbh.tmpData.textWidth,
+						MEASURE_MARGY_WIDTH(
+							_wordStart,
+							_lbh.currentPosition,
+							_lbh.tmpData.textWidth),
 						-_lbh.negativeRightBearing());
 					wordProcessed(_lbh.currentPosition);
 					break;
@@ -142,7 +287,10 @@ void WordParser::parse() {
 						_lbh.calculateRightBearing();
 						pushUnfinishedWord(
 							_wordStart,
-							_lbh.tmpData.textWidth,
+							MEASURE_MARGY_WIDTH(
+								_wordStart,
+								_lbh.currentPosition,
+								_lbh.tmpData.textWidth),
 							-_lbh.negativeRightBearing());
 						wordContinued(_lbh.currentPosition);
 					} else {
@@ -175,7 +323,10 @@ void WordParser::pushAccumulatedWord() {
 		_lbh.calculateRightBearing();
 		pushFinishedWord(
 			_wordStart,
-			_lbh.tmpData.textWidth,
+			MEASURE_MARGY_WIDTH(
+				_wordStart,
+				_lbh.currentPosition,
+				_lbh.tmpData.textWidth),
 			-_lbh.negativeRightBearing());
 		wordProcessed(_lbh.currentPosition);
 	}
@@ -231,7 +382,10 @@ void WordParser::maybeStartUnfinishedWord() {
 			_lbh.calculateRightBearingForPreviousGlyph();
 			pushUnfinishedWord(
 				_wordStart,
-				_lastGraphemeBoundaryLine.textWidth,
+				MEASURE_MARGY_WIDTH(
+					_wordStart,
+					_lastGraphemeBoundaryPosition,
+					_lastGraphemeBoundaryLine.textWidth),
 				-_lbh.negativeRightBearing());
 			_lbh.tmpData.textWidth -= _lastGraphemeBoundaryLine.textWidth;
 			_lbh.tmpData.length -= _lastGraphemeBoundaryLine.length;

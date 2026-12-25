@@ -411,17 +411,8 @@ void CheckView::paint(QPainter &p, int left, int top, int outerWidth) {
 		QRectF(left, top, _st->diameter, _st->diameter).marginsRemoved(
 			QMarginsF(_st->thickness / 2., _st->thickness / 2., _st->thickness / 2., _st->thickness / 2.)),
 		outerWidth);
-	const auto bounce = anim::Expressive()
-		? (1. + 0.08 * std::sin(3.14159265358979323846 * toggled))
-		: 1.;
 
 	p.save();
-	if (std::abs(bounce - 1.) > 0.002) {
-		const auto c = boxRect.center();
-		p.translate(c);
-		p.scale(bounce, bounce);
-		p.translate(-c);
-	}
 	p.setPen(pen);
 	p.setBrush(anim::color(_st->bg->c, borderColor, toggled));
 	{
@@ -538,17 +529,8 @@ void RoundCheckView::paint(QPainter &p, int left, int top, int outerWidth) {
 		QRectF(left, top, _st->diameter, _st->diameter).marginsRemoved(
 			QMarginsF(remove, remove, remove, remove)),
 		outerWidth);
-	const auto bounce = anim::Expressive()
-		? (1. + 0.08 * std::sin(3.14159265358979323846 * toggled))
-		: 1.;
 
 	p.save();
-	if (std::abs(bounce - 1.) > 0.002) {
-		const auto c = boxRect.center();
-		p.translate(c);
-		p.scale(bounce, bounce);
-		p.translate(-c);
-	}
 	p.setPen(pen);
 	p.setBrush(anim::color(_st->bg->c, borderColor, toggled));
 	{
@@ -631,16 +613,7 @@ void RadioView::paint(QPainter &p, int left, int top, int outerWidth) {
 	const auto outerRect = style::rtlrect(
 		QRectF(left, top, _st->diameter, _st->diameter).marginsRemoved(QMarginsF(skip, skip, skip, skip)),
 		outerWidth);
-	const auto ringBounce = anim::Expressive()
-		? (1. + 0.06 * std::sin(3.14159265358979323846 * toggled))
-		: 1.;
 	p.save();
-	if (std::abs(ringBounce - 1.) > 0.002) {
-		const auto c = outerRect.center();
-		p.translate(c);
-		p.scale(ringBounce, ringBounce);
-		p.translate(-c);
-	}
 	p.drawEllipse(outerRect);
 	p.restore();
 
